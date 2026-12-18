@@ -1,5 +1,12 @@
 # Lantern Duel
 
+[![make.fun · best-card-game-20261218-0000](https://make.fun/badge/best-card-game-20261218-0000.svg)](https://make.fun/bounty/best-card-game-20261218-0000?utm_source=github&utm_medium=readme&utm_campaign=best-card-game-20261218-0000)
+[![rank](https://make.fun/badge/best-card-game-20261218-0000/n1kaid0ush1nku/best-card-game-20261218-0000/rank.svg)](https://make.fun/bounty/best-card-game-20261218-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-card-game-20261218-0000)
+[![reward](https://make.fun/badge/best-card-game-20261218-0000/n1kaid0ush1nku/best-card-game-20261218-0000/reward.svg)](https://make.fun/bounty/best-card-game-20261218-0000?utm_source=github&utm_medium=readme&utm_campaign=best-card-game-20261218-0000)
+
+Entered in the [make.fun best card game bounty](https://make.fun/bounty/best-card-game-20261218-0000).
+
+
 A card duel for the last light of dusk. Vesper, the Gloaming Fox, wants
 your lantern; you keep it lit with a 24-card deck of four suits —
 ▲ Ember, ◆ Frost, ● Thorn, ★ Starlight.
