@@ -1,10 +1,11 @@
 // main.js — Lantern Duel's shell: canvas scaling, mouse and keyboard
-// input, the animation loop, and turning engine events into floaters,
-// particles, shake and sound. ?shot=start|play|end stages the three
-// screenshot moments from real game states; ?seed= replays a duel.
+// input, the animation loop, and turning engine events into flying
+// cards, floaters, particles, shake and sound. ?shot=duel|title|win|
+// lose stages the four screenshot moments from real game states;
+// ?seed= replays a run deterministically.
 
-import { newGame, playCard, endTurn, chooseBlessing, draw } from './engine.js';
-import { draw as render, cardRects, blessingRects, END_TURN, START_BTN, W, H } from './render.js';
+import { newGame, setupDuel, playCard, endTurn, chooseBlessing, chooseReward } from './engine.js';
+import { draw as render, cardRects, optionRects, END_TURN, START_BTN, DIFF_RECTS, W, H } from './render.js';
 import { sfx, toggleMute } from './audio.js';
 
 const canvas = document.getElementById('game');
@@ -13,34 +14,80 @@ const status = document.getElementById('status');
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed')) || 1;
 
-let state = newGame(seed);
-const fx = { time: 0, hover: -1, hoverBlessing: -1, floaters: [], particles: [], shake: 0, foeFlash: 0, playerFlash: 0 };
+let difficulty = 'standard';
+let state = newGame(seed, difficulty);
+const fx = {
+  time: 0, hover: -1, hoverOption: -1,
+  floaters: [], particles: [], flyers: [],
+  shake: 0, foeFlash: 0, playerFlash: 0, foeLunge: 0,
+};
+let lastPhase = state.phase;
 
-// Stage the screenshot moments with the real engine, mid-duel states
-// included, so every screenshot is the game itself.
+// Stage the screenshot moments with the real engine, mid-run states
+// included, so every screenshot is the game itself at its best.
 function stageShot(name) {
-  if (name === 'start') { state.phase = 'title'; return; }
-  state.phase = 'play';
-  if (name === 'play') {
-    // A readable mid-duel: some damage done, a chain building, shield up.
-    state.round = 5;
-    state.foe.hp = 31; state.player.hp = 34;
-    state.player.shield = 7; state.player.strength = 2;
-    state.player.energy = 4; state.player.maxEnergy = 5;
-    state.player.hand = ['lantern-flare', 'cinder-jab', 'glacier-wall', 'briar-snap', 'comet-tail', 'wish'];
-    state.chainSuit = 'ember'; state.chain = 1;
-    state.intent = { kind: 'strike', value: 11, label: 'Vesper will strike for 11' };
-    state.log = [
-      'Kindling: Vesper will burn for 3 a turn.',
-      'Burn singes Vesper for 3.',
-      'Vesper strikes for 8.',
-      'Hearth Ward: +7 shield.',
-      'Cinder Jab hits Vesper for 8.',
+  if (name === 'title') { state.phase = 'title'; return; }
+  if (name === 'duel') {
+    // Duel 2 against Sable, round 5: a chain building, the Kindle
+    // meter full, burn and vulnerability ticking, intent telegraphed.
+    state.encounter = 1;
+    state.relics = [
+      { id: 'fox-bell', icon: '🔔', label: 'Fox Bell' },
+      { id: 'star-map', icon: '★', label: 'Star Map' },
     ];
+    setupDuel(state);
+    state.phase = 'play';
+    state.round = 5;
+    state.foe.hp = 38; state.foe.burn = 3; state.foe.burnTurns = 2;
+    state.foe.vuln = 3; state.foe.vulnTurns = 2; state.foe.shield = 6;
+    state.player.hp = 29; state.player.shield = 7;
+    state.player.strength = 2; state.player.thorns = 3;
+    state.player.energy = 4; state.player.maxEnergy = 5;
+    state.player.hand = ['lantern-flare', 'backdraft', 'glacier-wall', 'briar-snap', 'gravity-well', 'wish'];
+    state.chainSuit = 'ember'; state.chain = 1; state.kindle = 4;
+    state.lastPlayed = ['kindling', 'cinder-jab'];
+    state.intents = [
+      { kind: 'strike', value: 13, icon: '⚔', label: '⚔ Sable will strike for 13', short: '⚔ 13' },
+      { kind: 'curse', value: 1, icon: '☾', label: '☾ Sable will curse your deck with Gloom', short: '☾ curse' },
+    ];
+    state.log = [
+      'Sable lands without a sound.',
+      'Kindling: Sable will burn for 3 a turn.',
+      'Burn singes Sable for 3.',
+      'Cinder Jab hits Sable for 8 (+2).',
+      'Gravity Well: Sable takes +3 from every hit.',
+    ];
+    return;
   }
-  if (name === 'end') {
-    state.phase = 'win';
-    state.round = 9; state.player.hp = 18; state.foe.hp = 0; state.score = 1090;
+  if (name === 'reward') {
+    state.phase = 'reward';
+    state.foe.hp = 0;
+    state.rewardChoices = [
+      { type: 'card', cardId: 'dawn-herald' },
+      { type: 'card', cardId: 'supernova' },
+      { type: 'relic', id: 'long-wick', icon: '🕯', label: 'Long Wick', text: '+1 energy every turn, all run.' },
+    ];
+    return;
+  }
+  if (name === 'win' || name === 'lose') {
+    state.encounter = 2;
+    state.relics = [
+      { id: 'fox-bell', icon: '🔔', label: 'Fox Bell' },
+      { id: 'ember-heart', icon: '♥', label: 'Ember Heart' },
+    ];
+    setupDuel(state);
+    state.stats = { cardsPlayed: 41, damageDealt: 238, biggestChain: 4, kindled: 7 };
+    state.totalRounds = 17;
+    if (name === 'win') {
+      state.phase = 'win';
+      state.player.hp = 18; state.player.maxHp = 50; state.foe.hp = 0;
+      state.score = 2310; state.grade = 'S';
+    } else {
+      state.phase = 'lose';
+      state.round = 8; state.player.hp = 0;
+      state.foe.hp = 24; state.foe.enraged = true;
+      state.score = 1180; state.grade = '—';
+    }
   }
 }
 if (params.get('shot')) stageShot(params.get('shot'));
@@ -80,40 +127,61 @@ function floater(x, y, text, color, size = 26) {
 function drainEvents() {
   for (const e of state.events.splice(0)) {
     const foeSide = e.side === 'foe';
-    const x = foeSide ? W / 2 : 128;
-    const y = foeSide ? 150 : 450;
+    const x = foeSide ? W / 2 : 104;
+    const y = foeSide ? 150 : 400;
     if (e.kind === 'hit') {
-      if (e.amount > 0) { floater(x, y, `−${e.amount}`, foeSide ? '#ffd166' : '#ff8a7a', 32); fx.shake = Math.max(fx.shake, 7); sfx.hit(); }
-      if (e.blocked > 0) { floater(x, y + 34, `🛡 −${e.blocked}`, '#cfe8ff', 20); sfx.blocked(); }
+      if (e.amount > 0) { floater(x, y, `−${e.amount}`, foeSide ? '#ffd166' : '#ff8a7a', 34); fx.shake = Math.max(fx.shake, 7); sfx.hit(); }
+      if (e.blocked > 0) { floater(x, y + 36, `🛡 −${e.blocked}`, '#cfe8ff', 20); sfx.blocked(); }
       if (foeSide) fx.foeFlash = 10; else fx.playerFlash = 10;
       burst(x, y, foeSide ? '#ffb35c' : '#ff8a7a', 14);
     } else if (e.kind === 'heal' && e.amount > 0) {
       floater(x, y, `+${e.amount} ✚`, '#7ed957', 26); sfx.heal(); burst(x, y, '#7ed957', 10);
     } else if (e.kind === 'play' && e.side === 'player') {
       sfx.play(e.suit);
+      if (e.kindled) { floater(W / 2, 380, 'KINDLED!', '#ff8a3d', 30); burst(W / 2, 420, '#ff8a3d', 22); }
+    } else if (e.kind === 'foeMove') {
+      fx.foeLunge = 1;
+      sfx.turn();
+    } else if (e.kind === 'enrage') {
+      floater(W / 2, 110, '☾ MOONRISE — ENRAGED', '#ff6b5e', 28);
+      fx.shake = Math.max(fx.shake, 10);
+      burst(W / 2, 150, '#ff6b5e', 26);
+    } else if (e.kind === 'curse') {
+      floater(104, 560, '☾ Gloom added', '#c792ff', 22);
     } else if (e.kind === 'blessing') {
-      sfx.blessing(); burst(128, 440, '#ffd166', 26);
+      sfx.blessing(); burst(104, 400, '#ffd166', 26);
     }
   }
   status.textContent = state.log[state.log.length - 1] || '';
-  if (state.phase === 'win') sfx.win();
-  if (state.phase === 'lose') sfx.lose();
+  if (state.phase !== lastPhase) {
+    if (state.phase === 'win') sfx.win();
+    if (state.phase === 'lose') sfx.lose();
+    lastPhase = state.phase;
+  }
 }
 
-function startDuel() {
+function startRun() {
   sfx.unlock();
-  const fresh = newGame(seed + Math.floor(Math.random() * 100000));
-  state = fresh;
+  state = newGame(seed + Math.floor(Math.random() * 100000), difficulty);
   state.phase = 'play';
-  fx.floaters = []; fx.particles = [];
+  fx.floaters = []; fx.particles = []; fx.flyers = [];
+  lastPhase = 'play';
   drainEvents();
 }
 
 function tryPlay(index) {
   sfx.unlock();
+  const rect = cardRects(state, fx.hover)[index];
+  const cardId = state.player.hand[index];
   if (playCard(state, index)) {
-    const rects = cardRects(state);
-    burst(W / 2, 380, '#ffd166', 10);
+    if (rect) {
+      fx.flyers.push({
+        cardId, t: 0,
+        x: rect.x + rect.w / 2, y: rect.y + rect.h / 2,
+        tx: W / 2, ty: 440,
+      });
+    }
+    fx.hover = -1;
     drainEvents();
   } else {
     sfx.denied();
@@ -124,27 +192,42 @@ canvas.addEventListener('pointermove', (event) => {
   const p = toGame(event);
   fx.hover = -1;
   cardRects(state, fx.hover).forEach((r, i) => { if (inside(p, r)) fx.hover = i; });
-  fx.hoverBlessing = -1;
-  blessingRects().forEach((r, i) => { if (inside(p, r)) fx.hoverBlessing = i; });
-  canvas.style.cursor = fx.hover >= 0 || fx.hoverBlessing >= 0 ? 'pointer' : 'default';
+  fx.hoverOption = -1;
+  optionRects().forEach((r, i) => { if (inside(p, r)) fx.hoverOption = i; });
+  const overButton = inside(p, START_BTN) || inside(p, END_TURN)
+    || DIFF_RECTS.some((r) => inside(p, r));
+  canvas.style.cursor = fx.hover >= 0 || fx.hoverOption >= 0 || overButton ? 'pointer' : 'default';
 });
 
 canvas.addEventListener('pointerdown', (event) => {
   const p = toGame(event);
   sfx.unlock();
-  if (state.phase === 'title') { startDuel(); return; }
+  if (state.phase === 'title') {
+    const diff = DIFF_RECTS.find((r) => inside(p, r));
+    if (diff) {
+      difficulty = diff.id;
+      state = newGame(seed, difficulty);
+      sfx.play('starlight');
+      return;
+    }
+    if (inside(p, START_BTN)) startRun();
+    return;
+  }
   if (state.phase === 'win' || state.phase === 'lose') {
-    if (inside(p, { ...START_BTN, y: 552 })) startDuel();
+    if (inside(p, START_BTN)) startRun();
     return;
   }
-  if (state.phase === 'blessing') {
-    const i = blessingRects().findIndex((r) => inside(p, r));
-    if (i >= 0) { chooseBlessing(state, i); drainEvents(); }
+  if (state.phase === 'blessing' || state.phase === 'reward') {
+    const i = optionRects().findIndex((r) => inside(p, r));
+    if (i >= 0) {
+      if (state.phase === 'blessing') chooseBlessing(state, i);
+      else chooseReward(state, i);
+      drainEvents();
+    }
     return;
   }
-  if (inside(p, END_TURN)) { endTurn(state); sfx.turn(); drainEvents(); return; }
+  if (inside(p, END_TURN)) { endTurn(state); drainEvents(); return; }
   const rects = cardRects(state, fx.hover);
-  // topmost card wins where the fan overlaps
   for (let i = rects.length - 1; i >= 0; i--) {
     if (inside(p, rects[i])) { tryPlay(i); return; }
   }
@@ -153,13 +236,23 @@ canvas.addEventListener('pointerdown', (event) => {
 addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
   if (key === 'm') { status.textContent = toggleMute() ? 'Sound off' : 'Sound on'; return; }
-  if (state.phase === 'title' && (key === 'enter' || key === ' ')) { startDuel(); return; }
-  if ((state.phase === 'win' || state.phase === 'lose') && key === 'enter') { startDuel(); return; }
-  if (state.phase === 'blessing' && ['1', '2', '3'].includes(key)) {
-    chooseBlessing(state, Number(key) - 1); drainEvents(); return;
+  if (state.phase === 'title') {
+    if (['1', '2', '3'].includes(key)) {
+      difficulty = DIFF_RECTS[Number(key) - 1].id;
+      state = newGame(seed, difficulty);
+    }
+    if (key === 'enter' || key === ' ') startRun();
+    return;
+  }
+  if ((state.phase === 'win' || state.phase === 'lose') && key === 'enter') { startRun(); return; }
+  if ((state.phase === 'blessing' || state.phase === 'reward') && ['1', '2', '3'].includes(key)) {
+    if (state.phase === 'blessing') chooseBlessing(state, Number(key) - 1);
+    else chooseReward(state, Number(key) - 1);
+    drainEvents();
+    return;
   }
   if (state.phase !== 'play') return;
-  if (key === 'enter' || key === 'e') { endTurn(state); sfx.turn(); drainEvents(); return; }
+  if (key === 'enter' || key === 'e') { endTurn(state); drainEvents(); return; }
   const n = Number(key);
   if (n >= 1 && n <= state.player.hand.length) tryPlay(n - 1);
 });
@@ -172,6 +265,9 @@ function frame(now) {
   fx.shake = Math.max(0, fx.shake - dt * 0.9);
   fx.foeFlash = Math.max(0, fx.foeFlash - dt);
   fx.playerFlash = Math.max(0, fx.playerFlash - dt);
+  fx.foeLunge = Math.max(0, fx.foeLunge - dt * 0.045);
+  for (const f of fx.flyers) f.t += dt * 0.05;
+  fx.flyers = fx.flyers.filter((f) => f.t < 1);
   for (const p of fx.particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 0.05 * dt; p.life -= 0.022 * dt; }
   fx.particles = fx.particles.filter((p) => p.life > 0);
   for (const f of fx.floaters) { f.y -= 0.7 * dt; f.life -= 0.016 * dt; }
